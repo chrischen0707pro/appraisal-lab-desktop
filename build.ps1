@@ -14,7 +14,7 @@ $lib = Join-Path $sdk 'lib\net462'
 $core = Join-Path $lib 'Microsoft.Web.WebView2.Core.dll'
 $forms = Join-Path $lib 'Microsoft.Web.WebView2.WinForms.dll'
 $loader = Join-Path $sdk 'runtimes\win-x64\native\WebView2Loader.dll'
-$out = Join-Path $project 'AppraisalLab.exe'
+$out = Join-Path $project 'HowToPayYourDebt.exe'
 $arguments = @('/nologo','/target:winexe','/platform:x64',"/out:$out",'/reference:System.dll','/reference:System.Core.dll','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll',"/reference:$core","/reference:$forms", "/win32icon:$(Join-Path $project 'app.ico')")
 foreach ($file in @((Join-Path $project 'index.html'),(Join-Path $project 'tailwind.js'),$core,$forms,$loader,(Join-Path $project 'app.ico'))) {
     $arguments += "/resource:$file,$([IO.Path]::GetFileName($file))"
