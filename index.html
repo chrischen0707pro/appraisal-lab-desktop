@@ -965,11 +965,15 @@
             <div class="surface-subtle rounded-2xl p-3 mb-4 text-left text-xs flex flex-col gap-1.5">
                 <div class="flex justify-between"><span class="text-muted">Est. Value:</span><strong id="auction-modal-value" class="font-display text-emerald-500">$0.00</strong></div>
                 <div class="flex justify-between"><span class="text-muted">Current Bid:</span><strong id="auction-modal-bid" class="font-display text-amber-400">$0.00</strong></div>
-                <div class="flex justify-between"><span class="text-muted">Win Chance:</span><strong id="auction-modal-chance" class="font-display text-blue-400">70%</strong></div>
+                <div class="flex justify-between"><span class="text-muted">High Bidder:</span><strong id="auction-modal-leader" class="font-display text-blue-400">Starting Lot</strong></div>
+                <div class="flex justify-between"><span class="text-muted">Your Bid Committed:</span><strong id="auction-modal-committed" class="font-display text-rose-400">$0.00</strong></div>
+            </div>
+            <div id="auction-modal-log" class="text-[10px] text-muted mb-3 min-h-[28px] max-h-16 overflow-y-auto text-left surface-subtle rounded-xl px-2.5 py-1.5">
+                Waiting for opening bid...
             </div>
             <div class="grid grid-cols-2 gap-2.5">
                 <button id="auction-btn-pass" class="surface-subtle py-3 rounded-2xl font-display font-bold text-xs uppercase tracking-wider hover:opacity-80 transition">Pass</button>
-                <button id="auction-btn-bid" class="py-3 rounded-2xl font-display font-bold text-xs uppercase tracking-wider bg-amber-500 hover:bg-amber-400 text-zinc-950 transition">Place Bid</button>
+                <button id="auction-btn-bid" class="py-3 rounded-2xl font-display font-bold text-xs uppercase tracking-wider bg-amber-500 hover:bg-amber-400 text-zinc-950 transition">Outbid (+10%)</button>
             </div>
         </div>
     </div>
@@ -2127,16 +2131,12 @@
             bestOdds: 2,
             bestId: 'bent_paperclip',
             equippedId: 'bent_paperclip',
-            introComplete: false,
-            loanTaken: false,
-            loanPaid: false,
-            importLicenseOwned: false,
-            unlockedCatalogues: ['flea_market'],
-            unlockedImports: [],
-            importBonusCounts: {},
-            activeCatalogue: 'flea_market',
             inventory: { bent_paperclip: 1 },
             collectedIds: ['bent_paperclip'],
+            unlockedCatalogues: ['flea_market'],
+            activeCatalogue: 'flea_market',
+            unlockedImports: [],
+            importBonusCounts: {},
             upgrades: {
                 luckLevel: 0,
                 speedLevel: 0,
@@ -2148,19 +2148,22 @@
                 incomeBoostLevel: 0
             },
             businesses: {},
+            missions: [],
             activeBoost: null,
             boostCooldowns: {},
-            missions: [],
+            introComplete: false,
+            loanTaken: false,
+            loanPaid: false,
+            lastSavedAt: Date.now(),
             settings: {
                 darkMode: true,
-                muted: false,
                 musicOn: true,
+                muted: false,
                 autoEquip: true,
+                autoSellTier: 0,
                 autoSpeedMs: 400,
-                cutsceneThreshold: 200,
-                autoSellTier: 0
-            },
-            lastSavedAt: Date.now()
+                cutsceneThreshold: 200
+            }
         };
 
         let state = loadState();
@@ -2168,17 +2171,27 @@
         let autoRollActive = false;
         let autoRollTimer = null;
         let quickRollActive = false;
-        let saveThrottleTimer = null;
-        let vaultThrottleTimer = null;
-        let visualItem = null;
-        let recentDrops = [];
         let activeVaultFilter = 'ALL';
         let activeCollectionFilter = 'ALL';
         let collectionSearchQuery = '';
+        let recentDrops = [];
+        let visualItem = null;
         let activeAuction = null;
         let auctionTickTimer = null;
+        let saveThrottleTimer = null;
+        let vaultThrottleTimer = null;
 
-        // Live Auction System (pop-up notifications of varied prices)
+        // Live Auction System (60s timer, competing bots, full bid lost if you lose)
+        const AUCTION_BOTS = [
+            'VaultHunter_99',
+            'SothebyBot',
+            'AntiqueKing',
+            'GildedBidder',
+            'CollectorX',
+            'GenevaBuyer',
+            'EstateShark'
+        ];
+
         function clearActiveAuction() {
             activeAuction = null;
             if (auctionTickTimer) {
@@ -2189,35 +2202,72 @@
             document.getElementById('auction-modal')?.classList.add('hidden');
         }
 
+        function updateAuctionDisplays() {
+            if (!activeAuction) return;
+            const { bidPrice, leader, playerCommitted, timeLeft, log } = activeAuction;
+            const nextBid = Math.round(bidPrice * 1.10);
+
+            const nt = document.getElementById('auction-notif-timer');
+            const np = document.getElementById('auction-notif-price');
+            if (nt) nt.textContent = `${timeLeft}s`;
+            if (np) np.textContent = `Bid: ${fmtMoney(bidPrice)} (${leader === 'You' ? 'You lead!' : leader})`;
+
+            const mt = document.getElementById('auction-modal-timer');
+            const mb = document.getElementById('auction-modal-bid');
+            const ml = document.getElementById('auction-modal-leader');
+            const mc = document.getElementById('auction-modal-committed');
+            const mlog = document.getElementById('auction-modal-log');
+            const bidBtn = document.getElementById('auction-btn-bid');
+
+            if (mt) mt.textContent = `${timeLeft}s`;
+            if (mb) mb.textContent = fmtMoney(bidPrice);
+            if (ml) {
+                ml.textContent = leader;
+                ml.className = `font-display ${leader === 'You' ? 'text-emerald-500' : 'text-rose-400'}`;
+            }
+            if (mc) mc.textContent = fmtMoney(playerCommitted);
+            if (mlog) {
+                mlog.innerHTML = log.slice(0, 4).map(entry => `<div>${entry}</div>`).join('');
+            }
+            if (bidBtn) {
+                if (leader === 'You') {
+                    bidBtn.textContent = 'You Lead!';
+                    bidBtn.disabled = true;
+                } else {
+                    bidBtn.textContent = `Bid ${fmtMoney(nextBid)}`;
+                    bidBtn.disabled = state.cash < nextBid;
+                }
+            }
+        }
+
         function spawnAuction() {
             if (isInMainMenu || !state.introComplete || activeAuction || !AUCTION_ITEMS.length) return;
-            // Filter to items reasonably close to player's wealth, or pick affordable lots early on
             const maxRef = Math.max(state.cash * 3, getNetWorth() * 0.8, 120000);
             let pool = AUCTION_ITEMS.filter(i => i.value * 0.65 <= maxRef);
             if (pool.length < 5) {
                 pool = AUCTION_ITEMS.slice().sort((a, b) => a.value - b.value).slice(0, 12);
             }
             const item = pool[Math.floor(Math.random() * pool.length)];
-            // Vary the bid price between 45% and 95% of value
-            const bidMult = 0.45 + Math.random() * 0.50;
-            const bidPrice = Math.max(100, Math.round(item.value * bidMult));
-            const winChance = Math.min(92, Math.round(55 + (bidMult * 25) + (state.upgrades.auctionSenseLevel || 0) * 3));
+            const bidMult = 0.40 + Math.random() * 0.35;
+            const startBid = Math.max(100, Math.round(item.value * bidMult));
 
             activeAuction = {
                 item,
-                bidPrice,
-                winChance,
-                timeLeft: 25
+                bidPrice: startBid,
+                leader: 'Starting Lot',
+                playerCommitted: 0,
+                timeLeft: 60,
+                maxBotValue: Math.round(item.value * (0.85 + Math.random() * 0.30)),
+                log: [`Lot opened at ${fmtMoney(startBid)}. 60s remaining!`]
             };
 
             const notif = document.getElementById('auction-notif');
             if (notif) {
                 document.getElementById('auction-notif-icon').textContent = item.icon || '🔨';
                 document.getElementById('auction-notif-name').textContent = item.name;
-                document.getElementById('auction-notif-price').textContent = `Bid: ${fmtMoney(bidPrice)}`;
-                document.getElementById('auction-notif-timer').textContent = `${activeAuction.timeLeft}s`;
                 notif.classList.remove('hidden');
             }
+            updateAuctionDisplays();
             playResultSound('AUCTION');
 
             if (auctionTickTimer) clearInterval(auctionTickTimer);
@@ -2227,70 +2277,80 @@
                     return;
                 }
                 activeAuction.timeLeft--;
-                const nt = document.getElementById('auction-notif-timer');
-                const mt = document.getElementById('auction-modal-timer');
-                if (nt) nt.textContent = `${activeAuction.timeLeft}s`;
-                if (mt) mt.textContent = `${activeAuction.timeLeft}s`;
+
+                // Competing bots periodically try to outbid
+                if (activeAuction.timeLeft > 2 && activeAuction.bidPrice < activeAuction.maxBotValue) {
+                    const botChance = activeAuction.leader === 'You' ? 0.24 : 0.08;
+                    if (Math.random() < botChance) {
+                        const botName = AUCTION_BOTS[Math.floor(Math.random() * AUCTION_BOTS.length)];
+                        const raise = Math.max(100, Math.round(activeAuction.bidPrice * (0.08 + Math.random() * 0.08)));
+                        activeAuction.bidPrice += raise;
+                        activeAuction.leader = botName;
+                        activeAuction.log.unshift(`🤖 ${botName} outbid to ${fmtMoney(activeAuction.bidPrice)}!`);
+                        playUiSound('click');
+                    }
+                }
+
+                updateAuctionDisplays();
+
                 if (activeAuction.timeLeft <= 0) {
-                    showToast(`Auction expired: ${activeAuction.item.name}`, '#f59e0b');
+                    const { item: wonItem, leader, playerCommitted } = activeAuction;
+                    if (leader === 'You') {
+                        const isNew = !state.collectedIds.includes(wonItem.id);
+                        if (isNew) state.collectedIds.push(wonItem.id);
+                        state.inventory[wonItem.id] = (state.inventory[wonItem.id] || 0) + 1;
+                        if (state.settings.autoEquip && wonItem.odds >= (state.bestOdds || 0)) {
+                            state.equippedId = wonItem.id;
+                        }
+                        if (wonItem.odds > (state.bestOdds || 0)) {
+                            state.bestOdds = wonItem.odds;
+                            state.bestId = wonItem.id;
+                        }
+                        trackMissionEvent('win_auction', 1);
+                        playResultSound('AUCTION');
+                        showRevealOverlay(wonItem, isNew);
+                        showToast(`Auction WON! ${wonItem.name} for ${fmtMoney(playerCommitted)}!`, '#10b981');
+                    } else if (playerCommitted > 0) {
+                        // Lose all money bid!
+                        playUiSound('danger');
+                        showToast(`Lost auction to ${leader}! You lost ${fmtMoney(playerCommitted)}!`, '#f43f5e');
+                    } else {
+                        showToast(`Auction expired: ${wonItem.name}`, '#f59e0b');
+                    }
                     clearActiveAuction();
+                    saveState();
+                    updateUI();
                 }
             }, 1000);
         }
 
         function openAuctionModal() {
             if (!activeAuction) return;
-            const { item, bidPrice, winChance, timeLeft } = activeAuction;
+            const { item } = activeAuction;
             document.getElementById('auction-modal-icon').textContent = item.icon || '🔨';
             document.getElementById('auction-modal-name').textContent = item.name;
             document.getElementById('auction-modal-note').textContent = item.note || '';
             document.getElementById('auction-modal-value').textContent = fmtMoney(item.value);
-            document.getElementById('auction-modal-bid').textContent = fmtMoney(bidPrice);
-            document.getElementById('auction-modal-chance').textContent = `${winChance}%`;
-            document.getElementById('auction-modal-timer').textContent = `${timeLeft}s`;
-            const bidBtn = document.getElementById('auction-btn-bid');
-            if (bidBtn) bidBtn.disabled = state.cash < bidPrice;
+            updateAuctionDisplays();
             document.getElementById('auction-modal')?.classList.remove('hidden');
         }
 
         function resolveAuctionBid() {
-            if (!activeAuction) return;
-            const { item, bidPrice, winChance } = activeAuction;
-            if (state.cash < bidPrice) {
-                showToast(`Need ${fmtMoney(bidPrice)} to bid!`, '#f43f5e');
+            if (!activeAuction || activeAuction.leader === 'You') return;
+            const bidAmount = Math.round(activeAuction.bidPrice * 1.10);
+            if (state.cash < bidAmount) {
+                showToast(`Need ${fmtMoney(bidAmount)} to outbid!`, '#f43f5e');
                 return;
             }
-            state.cash -= bidPrice;
-            const won = Math.random() * 100 < winChance;
-            if (won) {
-                const isNew = !state.collectedIds.includes(item.id);
-                if (isNew) state.collectedIds.push(item.id);
-                state.inventory[item.id] = (state.inventory[item.id] || 0) + 1;
-                if (state.settings.autoEquip && item.odds >= (state.bestOdds || 0)) {
-                    state.equippedId = item.id;
-                }
-                if (item.odds > (state.bestOdds || 0)) {
-                    state.bestOdds = item.odds;
-                    state.bestId = item.id;
-                }
-                trackMissionEvent('win_auction', 1);
-                playResultSound('AUCTION');
-                showRevealOverlay(item, isNew);
-                showToast(`Auction WON! ${item.name} added to your Vault!`, '#10b981');
-            } else {
-                const refundPct = (state.upgrades.auctionSenseLevel || 0) * 0.02;
-                const refund = Math.round(bidPrice * refundPct);
-                if (refund > 0) state.cash += refund;
-                playUiSound('danger');
-                showToast(
-                    refund > 0
-                        ? `Outbid on ${item.name}! Refunded ${fmtMoney(refund)}.`
-                        : `Outbid on ${item.name}! Better luck next lot.`,
-                    '#f43f5e'
-                );
-            }
-            clearActiveAuction();
-            saveState();
+            // Deduct the full bid immediately; if you lose at the end, you lose everything you bid
+            state.cash -= bidAmount;
+            activeAuction.playerCommitted += bidAmount;
+            activeAuction.bidPrice = bidAmount;
+            activeAuction.leader = 'You';
+            activeAuction.log.unshift(`You placed a bid of ${fmtMoney(bidAmount)}!`);
+            playCashSound();
+            updateAuctionDisplays();
+            saveStateThrottled();
             updateUI();
         }
 
