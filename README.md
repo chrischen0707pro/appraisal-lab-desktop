@@ -4,7 +4,7 @@ A Windows desktop wrapper for the Appraisal Lab HTML game. The application uses 
 
 ## Run
 
-Download `AppraisalLab.exe` from the release or build it from source. Windows x64 and the Microsoft Edge WebView2 Runtime are required. The app extracts its embedded resources under `%LOCALAPPDATA%\AppraisalLab\desktop-v1` on first launch. The game, fonts and styling are bundled for offline use.
+Download [AppraisalLab.exe](https://github.com/chrischen0707pro/appraisal-lab-desktop/raw/main/AppraisalLab.exe) from this repository or build it from source. Windows x64 and the Microsoft Edge WebView2 Runtime are required. The app extracts its embedded resources under `%LOCALAPPDATA%\AppraisalLab\desktop-v1` on first launch. The game, fonts and styling are bundled for offline use.
 
 To create a desktop shortcut, run `AppraisalLab.exe --install-shortcut` from PowerShell. The shortcut points to the executable's current location, so move it to its permanent location first.
 
